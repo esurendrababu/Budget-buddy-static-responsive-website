@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BudgetBuddy Pro</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg: #eef2ff; --card: rgba(255, 255, 255, 0.7); --text: #1e293b;
+            --primary: #4f46e5; --danger: #ef4444; --success: #10b981;
+            --border: rgba(255, 255, 255, 0.3); --blur: blur(12px);
+        }
+        [data-theme="dark"] {
+            --bg: #0f172a; --card: rgba(30, 41, 59, 0.7); --text: #f1f5f9;
+            --border: rgba(255, 255, 255, 0.1);
+        }
+
+        * { box-sizing: border-box; transition: all 0.3s ease; }
+        body { 
+            font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text);
+            margin: 0; padding: 20px; display: flex; justify-content: center;
+        }
+
+        .container { max-width: 1000px; width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        @media (max-width: 768px) { .container { grid-template-columns: 1fr; } }
+
+        .glass {
+            background: var(--card); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+            border: 1px solid var(--border); border-radius: 16px; padding: 20px; box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.07);
+        }
+
+        .full-width { grid-column: 1 / -1; }
+        
+        /* Pulse Animation for < 10k */
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4); }
+            70% { box-shadow: 0 0 0 15px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        .danger-pulse { animation: pulse-red 2s infinite; border: 2px solid var(--danger); }
+
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-bottom: 20px; }
+        .stat-card h3 { margin: 0; font-size: 0.8rem; opacity: 0.8; }
+        .stat-card p { margin: 5px 0 0; font-size: 1.5rem; font-weight: 600; }
+
+        .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        input, select, button { 
+            padding: 12px; border-radius: 8px; border: 1px solid var(--border); 
+            background: var(--card); color: var(--text); font-family: inherit;
+        }
+        button { cursor: pointer; font-weight: 600; border: none; }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-outline { border: 1px solid var(--primary); color: var(--primary); background: transparent; }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th, td { text-align: left; padding: 12px; border-bottom: 1px solid var(--border); }
+        .type-income { color: var(--success); }
+        .type-expense { color: var(--danger); }
+
+        .toast {
+            position: fixed; bottom: 20px; right: 20px; background: var(--danger);
+            color: white; padding: 15px 25px; border-radius: 8px; transform: translateY(100px);
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); z-index: 100;
+        }
+        .toast.show { transform: translateY(0); }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="glass full-width" style="display: flex; justify-content: space-between; align-items: center;">
+        <h1 style="margin:0">BudgetBuddy Pro</h1>
+        <div style="display: flex; gap: 10px;">
+            <button onclick="undo()" class="btn-outline">Undo</button>
+            <button onclick="toggleTheme()" class="btn-outline">🌓 Theme</button>
+        </div>
+    </div>
+
+    <div id="balanceCard" class="glass full-width stat-card">
+        <h3>Total Balance</h3>
+        <p id="totalBalance">$0.00</p>
+        <div class="stats-grid" style="margin-top: 20px;">
+            <div class="stat-card"><h3>Income</h3><p id="totalIncome" class="type-income">$0.00</p></div>
+            <div class="stat-card"><h3>Expenses</h3><p id="totalExpense" class="type-expense">$0.00</p></div>
+            <div class="stat-card"><h3>This Month</h3><p id="monthSpending">$0.00</p></div>
+        </div>
+    </div>
+
+    <div class="glass">
+        <h3>Add Transaction</h3>
+        <form id="txForm" class="form-grid">
+            <input type="date" id="date" required>
+            <input type="text" id="desc" placeholder="Description" required>
+            <input type="number" id="amount" placeholder="Amount" step="0.01" required>
+            <select id="category">
+                <option value="Food">Food</option>
+                <option value="Rent">Housing</option>
+                <option value="Salary">Salary</option>
+                <option value="Tech">Tech</option>
+                <option value="Leisure">Leisure</option>
+            </select>
+            <select id="type" class="full-width">
+                <option value="expense">Expense</option>
+                <option value="income">Income</option>
+            </select>
+            <button type="submit" class="btn-primary full-width">Record Transaction</button>
+        </form>
+    </div>
+
+    <div class="glass">
+        <h3>Expense Distribution</h3>
+        <canvas id="expenseChart"></canvas>
+    </div>
+
+    <div class="glass full-width">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <h3>Transactions</h3>
+            <div style="display: flex; gap: 10px;">
+                <button onclick="exportCSV()" class="btn-outline">Export CSV</button>
+                <input type="file" id="csvImport" style="display: none" onchange="importCSV(event)">
+                <button onclick="document.getElementById('csvImport').click()" class="btn-outline">Import CSV</button>
+                <button onclick="resetMonth()" style="background: var(--danger); color: white;">Reset Month</button>
+            </div>
+        </div>
+        <table id="txTable">
+            <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th></tr></thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</div>
+
+<div id="toast" class="toast">⚠️ Warning: Balance Below $10,000!</div>
+
+<script>
+    // --- STATE MANAGEMENT ---
+    let state = {
+        txs: JSON.parse(localStorage.getItem('bb_txs')) || [],
+        theme: localStorage.getItem('bb_theme') || 'light',
+        lastMilestone: 10000
+    };
+
+    let historyStack = [];
+    let myChart = null;
+
+    const saveState = () => {
+        // Keep only last 5 for undo
+        historyStack.push(JSON.stringify(state));
+        if (historyStack.length > 6) historyStack.shift();
+        
+        localStorage.setItem('bb_txs', JSON.stringify(state.txs));
+        localStorage.setItem('bb_theme', state.theme);
+        renderApp();
+    };
+
+    const undo = () => {
+        if (historyStack.length <= 1) return alert("Nothing to undo!");
+        historyStack.pop(); // Remove current
+        state = JSON.parse(historyStack[historyStack.length - 1]);
+        renderApp();
+    };
+
+    // --- CORE LOGIC ---
+    const renderApp = () => {
+        document.documentElement.setAttribute('data-theme', state.theme);
+        const tbody = document.querySelector('#txTable tbody');
+        tbody.innerHTML = '';
+
+        let income = 0, expense = 0, monthSpend = 0;
+        const now = new Date();
+        const catTotals = {};
+
+        // Sort by date newest first
+        const sortedTxs = [...state.txs].sort((a, b) => new Date(b.date) - new Date(a.date));
+
+        sortedTxs.forEach(tx => {
+            const amt = parseFloat(tx.amount);
+            const txDate = new Date(tx.date);
+            
+            if (tx.type === 'income') income += amt;
+            else {
+                expense += amt;
+                catTotals[tx.category] = (catTotals[tx.category] || 0) + amt;
+                if (txDate.getMonth() === now.getMonth() && txDate.getFullYear() === now.getFullYear()) {
+                    monthSpend += amt;
+                }
+            }
+
+            const row = `<tr>
+                <td>${tx.date}</td>
+                <td>${tx.desc}</td>
+                <td>${tx.category}</td>
+                <td class="type-${tx.type}">${tx.type === 'income' ? '+' : '-'}$${amt.toFixed(2)}</td>
+            </tr>`;
+            tbody.innerHTML += row;
+        });
+
+        const balance = income - expense;
+        document.getElementById('totalBalance').innerText = `$${balance.toFixed(2)}`;
+        document.getElementById('totalIncome').innerText = `$${income.toFixed(2)}`;
+        document.getElementById('totalExpense').innerText = `$${expense.toFixed(2)}`;
+        document.getElementById('monthSpending').innerText = `$${monthSpend.toFixed(2)}`;
+
+        // Boundary Logic
+        handleBoundaries(balance);
+        updateChart(catTotals);
+    };
+
+    const handleBoundaries = (balance) => {
+        const card = document.getElementById('balanceCard');
+        const toast = document.getElementById('toast');
+
+        if (balance < 10000) {
+            card.classList.add('danger-pulse');
+            // Trigger haptic and toast on every $1000 threshold drop
+            const currentMilestone = Math.floor(balance / 1000) * 1000;
+            if (currentMilestone < state.lastMilestone) {
+                toast.classList.add('show');
+                if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+                setTimeout(() => toast.classList.remove('show'), 3000);
+            }
+            state.lastMilestone = currentMilestone;
+        } else {
+            card.classList.remove('danger-pulse');
+            state.lastMilestone = 10000;
+        }
+    };
+
+    // --- CHARTING ---
+    const updateChart = (data) => {
+        const ctx = document.getElementById('expenseChart').getContext('2d');
+        if (myChart) myChart.destroy();
+        myChart = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: Object.keys(data),
+                datasets: [{
+                    data: Object.values(data),
+                    backgroundColor: ['#4f46e5', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6']
+                }]
+            },
+            options: { plugins: { legend: { position: 'bottom', labels: { color: state.theme === 'dark' ? '#fff' : '#000' } } } }
+        });
+    };
+
+    // --- UTILITIES ---
+    document.getElementById('txForm').onsubmit = (e) => {
+        e.preventDefault();
+        const newTx = {
+            id: Date.now(),
+            date: document.getElementById('date').value,
+            desc: document.getElementById('desc').value,
+            amount: document.getElementById('amount').value,
+            category: document.getElementById('category').value,
+            type: document.getElementById('type').value
+        };
+        state.txs.push(newTx);
+        saveState();
+        e.target.reset();
+        document.getElementById('date').valueAsDate = new Date();
+    };
+
+    const toggleTheme = () => {
+        state.theme = state.theme === 'light' ? 'dark' : 'light';
+        saveState();
+    };
+
+    const resetMonth = () => {
+        const now = new Date();
+        state.txs = state.txs.filter(tx => {
+            const d = new Date(tx.date);
+            return !(d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear());
+        });
+        saveState();
+    };
+
+    const exportCSV = () => {
+        const headers = "Date,Description,Category,Amount,Type\n";
+        const rows = state.txs.map(t => `${t.date},${t.desc},${t.category},${t.amount},${t.type}`).join("\n");
+        const blob = new Blob([headers + rows], { type: 'text/csv' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = 'budget_export.csv'; a.click();
+    };
+
+    const importCSV = (e) => {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            const lines = event.target.result.split('\n').slice(1);
+            lines.forEach(line => {
+                const [date, desc, category, amount, type] = line.split(',');
+                if(date) state.txs.push({ date, desc, category, amount, type: type.trim() });
+            });
+            saveState();
+        };
+        reader.readAsText(e.target.files[0]);
+    };
+
+    // Init
+    document.getElementById('date').valueAsDate = new Date();
+    renderApp();
+</script>
+</body>
+</html>
